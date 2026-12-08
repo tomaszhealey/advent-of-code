@@ -1,9 +1,6 @@
 use crate::Location::{Between, Coord, Offset};
 use primitive_benchmarker::Benchmark;
-use std::{
-    collections::{HashMap, VecDeque},
-    env, fs,
-};
+use std::{collections::HashMap, env, fs};
 
 fn main() {
     let file_path = env::args()
@@ -11,7 +8,8 @@ fn main() {
         .unwrap_or_else(|| String::from("input.txt"));
     let input = fs::read_to_string(file_path).expect("Error reading file.");
     let input = parse(input.trim_end());
-    println!("Part 1: {}", Benchmark::new(|| part1(input)));
+    println!("Part 1: {}", Benchmark::new(|| run(&input, true)));
+    println!("Part 2: {}", Benchmark::new(|| run(&input, false)));
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -53,52 +51,59 @@ impl Vector {
 
 #[derive(Clone, Copy, Debug)]
 enum Location<'a> {
-    Coord(&'a str, Vector),
-    Offset(&'a str, Vector, &'a str),
-    Between(&'a str, &'a str, &'a str),
+    Coord(Vector),
+    Offset(Vector, &'a str),
+    Between(&'a str, &'a str),
 }
 
-fn parse<'a>(input: &'a str) -> Vec<Location<'a>> {
+fn parse<'a>(input: &'a str) -> HashMap<&'a str, Location<'a>> {
     input
         .lines()
         .map(|l| l.split_whitespace().collect::<Vec<&str>>())
-        .map(|line| match line.len() {
-            4 => Coord(line[0], Vector::new(line[3])),
-            5 => Offset(line[0], Vector::new(line[2]), line[4]),
-            6 => Between(line[0], line[3], line[5]),
-            _ => panic!(),
+        .map(|line| {
+            (
+                line[0],
+                match line.len() {
+                    4 => Coord(Vector::new(line[3])),
+                    5 => Offset(Vector::new(line[2]), line[4]),
+                    6 => Between(line[3], line[5]),
+                    _ => panic!(),
+                },
+            )
         })
         .collect()
 }
 
-fn part1(places: Vec<Location>) -> String {
-    let mut queue = VecDeque::from(places);
+fn run(places: &HashMap<&str, Location>, is_part1: bool) -> String {
+    let target = if is_part1 { "SHOVEL" } else { "X" };
+    let mut stack = vec![target];
     let mut points = HashMap::new();
 
-    while !points.contains_key("SHOVEL") {
-        let instr = queue.pop_front().unwrap();
+    while stack.len() > 0 {
+        let id = stack.pop().unwrap();
+        let instr = places.get(&id).expect(&format!("Failed to get {id}"));
         match instr {
-            Coord(id, location) => {
-                points.insert(id, location);
+            Coord(location) => {
+                points.insert(id, location.clone());
             }
-            Offset(id, offset, dep) => {
-                if points.contains_key(&dep) {
-                    points.insert(id, offset.add(points.get(&dep).unwrap()));
+            Offset(offset, dep) => {
+                if points.contains_key(dep) {
+                    points.insert(id, offset.add(points.get(dep).unwrap()).clone());
                 } else {
-                    queue.push_back(instr);
+                    stack.append(&mut vec![id, dep]);
                 }
             }
-            Between(id, dep1, dep2) => {
-                if points.contains_key(&dep1) && points.contains_key(&dep2) {
+            Between(dep1, dep2) => {
+                if points.contains_key(dep1) && points.contains_key(dep2) {
                     let (l1, l2) = (points.get(dep1).unwrap(), points.get(dep2).unwrap());
-                    points.insert(id, l1.add(&l2.sub(l1).half()));
+                    points.insert(id, l1.add(&l2.sub(l1).half()).clone());
                 } else {
-                    queue.push_back(instr);
+                    stack.append(&mut vec![id, dep1, dep2]);
                 }
             }
         }
     }
 
-    let loc = points.get("SHOVEL").unwrap();
+    let loc = points.get(target).unwrap();
     format!("{},{}", loc.x, loc.y)
 }
